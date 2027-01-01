@@ -89,6 +89,22 @@ PROVIDER_CREDENTIALS = {
         "forward": ("NOVITA_DOMAIN", "NOVITA_API_URL", "NOVITA_SANDBOX_URL"),
         "target": ("NOVITA_DOMAIN", "region domain", "us-phx-1.sandbox.novita.ai (default)"),
     },
+    "tangle": {
+        "provider": "Tangle",
+        "key_env_vars": ("TANGLE_API_KEY",),
+        "file_env_var": "TANGLE_API_KEY_FILE",
+        "arg_attr": "tangle_api_key_file",
+        "default_path": "~/.config/tangle/api_key",
+        "provision_hint": "mkdir -p ~/.config/tangle && echo sk-tan-... > ~/.config/tangle/api_key",
+        "sdk": "tangle_sandbox",
+        "sdk_hint": "pip install -e '<miles>[tangle]'",
+        # 0.2.1 is the release whose SandboxInstance exposes preview_links and
+        # whose create() waits until the sandbox is running.
+        "sdk_min_version": "0.2.1",
+        # TANGLE_BASE_URL / SANDBOX_BASE_URL are the SDK's own host selectors.
+        "forward": ("TANGLE_BASE_URL", "SANDBOX_BASE_URL"),
+        "target": ("TANGLE_BASE_URL", "endpoint", "https://sandbox.tangle.tools (default)"),
+    },
 }
 
 # platforms that serve another provider's API

@@ -30,6 +30,9 @@ with the extra for your backend:
 # uv, not pip: the branch carries a uv-workspace dependency pip cannot resolve
 uv pip install "harbor[e2b] @ git+https://github.com/harbor-framework/harbor@harbor-miles-v0.20.0"
 # or harbor[daytona], harbor[modal], harbor[novita], ...
+# Tangle is not a Harbor EnvironmentType on that branch. HARBOR_ENV_TYPE=tangle
+# loads this example's tangle_environment.TangleEnvironment, and needs
+# pip install -e '<miles>[tangle]'.
 ```
 
 ## 2. Provision the sandbox backend
@@ -127,6 +130,9 @@ optimizer state is several hundred GB, and the end-of-run save will fill
 whatever is there.
 
 `HARBOR_ENV_TYPE` has no default: the backend decides whose quota a run spends.
+`tangle` is accepted here even though Harbor's EnvironmentType has no such
+member: the agent function passes Harbor an `import_path` for
+`tangle_environment:TangleEnvironment`.
 Backend-specific settings go in `HARBOR_ENV_KWARGS` as a JSON object (Harbor's
 `EnvironmentConfig.kwargs`), e.g. `'{"auto_snapshot": true}'` for Daytona.
 

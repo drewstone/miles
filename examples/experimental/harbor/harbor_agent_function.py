@@ -28,7 +28,8 @@ Env vars (read on the rollout worker):
   HARBOR_TASKS_DIR       directory holding one Harbor task dir per
                          ``metadata.instance_id`` (required)
   HARBOR_ENV_TYPE        Harbor ``EnvironmentType`` value (required; no default
-                         -- it decides whose quota a run spends)
+                         -- it decides whose quota a run spends). ``tangle``
+                         selects this example's custom Harbor environment.
   HARBOR_ENV_KWARGS      JSON object passed as ``EnvironmentConfig.kwargs``
                          (backend-specific, e.g. Daytona's auto_snapshot)
   E2B_API_KEY_FILE / DAYTONA_API_KEY_FILE / ...
@@ -343,15 +344,47 @@ def _ensure_provider_key() -> None:
 def _environment_config():
     """``HARBOR_ENV_TYPE`` straight through to Harbor's ``EnvironmentType``: adding a
     backend is Harbor's job, not a branch here. Backend-specific settings ride in
-    ``HARBOR_ENV_KWARGS`` (a JSON object) as ``EnvironmentConfig.kwargs``."""
+    ``HARBOR_ENV_KWARGS`` (a JSON object) as ``EnvironmentConfig.kwargs``.
+
+    ``tangle`` is the exception: Harbor's EnvironmentType has no such member, so
+    this path selects the custom environment in ``tangle_environment`` through
+    Harbor's documented ``import_path``.
+    """
     from harbor.models.environment_type import EnvironmentType
     from harbor.models.trial.config import EnvironmentConfig
 
     raw = _harbor_env_type()
     if not raw:
         raise ValueError("set HARBOR_ENV_TYPE to the Harbor environment type to run trials on (e.g. e2b, daytona)")
-    env_type = EnvironmentType(raw)  # raises on an unknown backend instead of guessing
     kwargs = json.loads(os.getenv("HARBOR_ENV_KWARGS", "{}") or "{}")
+    overrides = {}
+    for field, var in (
+        ("override_cpus", "HARBOR_OVERRIDE_CPUS"),
+        ("override_memory_mb", "HARBOR_OVERRIDE_MEMORY_MB"),
+        ("override_storage_mb", "HARBOR_OVERRIDE_STORAGE_MB"),
+    ):
+        value = _env_int(var)
+        if value is not None and value <= 0:
+            raise ValueError(f"{var} must be a positive integer")
+        overrides[field] = value
+    policies = {}
+    for field, var in (
+        ("cpu_enforcement_policy", "HARBOR_CPU_ENFORCEMENT_POLICY"),
+        ("memory_enforcement_policy", "HARBOR_MEMORY_ENFORCEMENT_POLICY"),
+    ):
+        if value := os.getenv(var, "").strip():
+            policies[field] = value
+    if raw == "tangle":
+        # Harbor's EnvironmentType has no tangle member on harbor-miles-v0.20.0.
+        # Harbor loads a custom environment from import_path (module:ClassName).
+        return EnvironmentConfig(
+            import_path="tangle_environment:TangleEnvironment",
+            delete=True,
+            kwargs=kwargs,
+            **overrides,
+            **policies,
+        )
+    env_type = EnvironmentType(raw)  # raises on an unknown backend instead of guessing
     provider = resolve_provider(env_type.value)
     if provider == "daytona":
         # a killed worker never reaches Harbor's teardown, and Harbor's Daytona defaults (0) never reclaim;
@@ -374,23 +407,6 @@ def _environment_config():
                 f"max_lifetime_secs={kwargs['max_lifetime_secs']} would end an E2B sandbox mid-trial: "
                 f"AGENT_TRIAL_TIMEOUT allows {trial_s} seconds"
             )
-    overrides = {}
-    for field, var in (
-        ("override_cpus", "HARBOR_OVERRIDE_CPUS"),
-        ("override_memory_mb", "HARBOR_OVERRIDE_MEMORY_MB"),
-        ("override_storage_mb", "HARBOR_OVERRIDE_STORAGE_MB"),
-    ):
-        value = _env_int(var)
-        if value is not None and value <= 0:
-            raise ValueError(f"{var} must be a positive integer")
-        overrides[field] = value
-    policies = {}
-    for field, var in (
-        ("cpu_enforcement_policy", "HARBOR_CPU_ENFORCEMENT_POLICY"),
-        ("memory_enforcement_policy", "HARBOR_MEMORY_ENFORCEMENT_POLICY"),
-    ):
-        if value := os.getenv(var, "").strip():
-            policies[field] = value
     return EnvironmentConfig(type=env_type, delete=True, kwargs=kwargs, **overrides, **policies)
 
 
@@ -783,7 +799,7 @@ async def run(
         # wait_for cancels the coroutine on expiry; Trial.run handles the
         # cancellation and stops its environment.
         result = await asyncio.wait_for(trial.run(), timeout=trial_timeout_s)
-    except asyncio.TimeoutError:
+    except TimeoutError:
         # The policy may be what is stalling, so this is a negative sample.
         reporter.error(f"TimeoutError: trial exceeded {trial_timeout_s}s")
         logger.error(f"Harbor trial for {instance_id} exceeded {trial_timeout_s}s; scoring 0")

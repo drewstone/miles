@@ -166,6 +166,14 @@ def _verdict(reward=1.0, **agent_fields):
 # --- trial config ----------------------------------------------------------
 
 
+def test_tangle_selects_the_custom_harbor_environment(tasks_dir, monkeypatch):
+    """Harbor's EnvironmentType has no tangle member; the trial uses import_path."""
+    monkeypatch.setenv("HARBOR_ENV_TYPE", "tangle")
+    cfg = haf.build_trial_config({"instance_id": "task-1", "agent_name": "mini-swe-agent"}, "http://s/v1", {})
+    assert cfg.environment.import_path == "tangle_environment:TangleEnvironment"
+    assert cfg.environment.delete is True
+
+
 def test_environment_type_is_passed_straight_through(tasks_dir, monkeypatch):
     monkeypatch.setenv("HARBOR_ENV_TYPE", "modal")
     monkeypatch.setenv("HARBOR_ENV_KWARGS", '{"passthrough_probe": 1}')
