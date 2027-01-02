@@ -58,7 +58,10 @@ _READY_TIMEOUT_S = float(os.getenv("OPENENV_TANGLE_READY_TIMEOUT_S", "300"))
 # plus the same 30 minutes of slack the E2B backend uses.
 _SANDBOX_TTL_S = int(os.getenv("OPENENV_TANGLE_SANDBOX_TTL_S", "5400"))
 _DELETE_AFTER_STOPPED_S = int(os.getenv("OPENENV_TANGLE_DELETE_AFTER_STOPPED_S", "600"))
-_LAYER_TIMEOUT_MS = int(os.getenv("OPENENV_TANGLE_LAYER_TIMEOUT_MS", "600000"))
+# Recipe layers (apt, uv) can outlast the Python exec connection. 0.2.1
+# documents that box.exec waits at most 600s; longer work uses process.spawn.
+_EXEC_MAX_MS = 600_000
+_LAYER_TIMEOUT_MS = int(os.getenv("OPENENV_TANGLE_LAYER_TIMEOUT_MS", "1800000"))
 _CREATE_TIMEOUT_MS = int(os.getenv("OPENENV_TANGLE_CREATE_TIMEOUT_MS", "180000"))
 
 _DEFAULT_API_KEY_FILE = "~/.config/tangle/api_key"
@@ -161,11 +164,32 @@ def create_sandbox(client, body: dict, *, ready_timeout_s: float = _READY_TIMEOU
     return box
 
 
-def _exec_checked(box, command: str, *, timeout_ms: int) -> str:
-    result = box.exec(command, timeout_ms=timeout_ms)
-    if result.exit_code != 0:
-        raise RuntimeError(f"Tangle exec failed ({result.exit_code}): {result.stdout}")
-    return result.stdout
+def _spawn_wait(box, command: str, *, timeout_ms: int | None) -> tuple[int, str]:
+    """Run *command* as a background process and collect its output.
+
+    ``box.process.spawn`` is the 0.2.1 path for commands that outlast the
+    600s ``box.exec`` connection, and for commands with no timeout.
+    """
+    kwargs = {}
+    if timeout_ms is not None:
+        kwargs["timeout_ms"] = timeout_ms
+    proc = box.process.spawn(command, **kwargs)
+    chunks = []
+    for entry in proc.logs():
+        if entry.type in ("stdout", "stderr") and entry.data:
+            chunks.append(entry.data)
+    return proc.wait(), "".join(chunks)
+
+
+def _exec_checked(box, command: str, *, timeout_ms: int | None) -> str:
+    if timeout_ms is None or timeout_ms > _EXEC_MAX_MS:
+        exit_code, stdout = _spawn_wait(box, command, timeout_ms=timeout_ms)
+    else:
+        result = box.exec(command, timeout_ms=timeout_ms)
+        exit_code, stdout = result.exit_code, result.stdout
+    if exit_code != 0:
+        raise RuntimeError(f"Tangle exec failed ({exit_code}): {stdout}")
+    return stdout
 
 
 def preview_url(box, port: int = _ENV_SERVER_PORT, *, ready_timeout_s: float = _READY_TIMEOUT_S) -> str:

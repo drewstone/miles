@@ -132,7 +132,11 @@ whatever is there.
 `HARBOR_ENV_TYPE` has no default: the backend decides whose quota a run spends.
 `tangle` is accepted here even though Harbor's EnvironmentType has no such
 member: the agent function passes Harbor an `import_path` for
-`tangle_environment:TangleEnvironment`.
+`tangle_environment:TangleEnvironment`. The environment targets
+`tangle-sandbox` 0.2.1: commands longer than 600s or with no timeout use
+`box.process.spawn`, filesystem calls stay under `/home/agent`, and create
+sends `privilege: "root"` through `POST /v1/sandboxes` because
+`CreateSandboxOptions` has no `privilege` field.
 Backend-specific settings go in `HARBOR_ENV_KWARGS` as a JSON object (Harbor's
 `EnvironmentConfig.kwargs`), e.g. `'{"auto_snapshot": true}'` for Daytona.
 

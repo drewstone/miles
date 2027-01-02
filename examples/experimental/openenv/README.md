@@ -163,7 +163,8 @@ OPENENV_SANDBOX_BACKEND=tangle python run-openenv-tbench2.py
 The Python SDK's `create()` does not send the REST `privilege` field, so
 this backend creates through `POST /v1/sandboxes` with `privilege: "root"`.
 TB2 task images expect root (`apt-get`). Port 8000 is published with a
-preview link (`box.preview_links.create`).
+preview link (`box.preview_links.create`). Recipe layers that can outlast
+the 600s `box.exec` wait run through `box.process.spawn`.
 
 ### Alternative: one shared env server
 

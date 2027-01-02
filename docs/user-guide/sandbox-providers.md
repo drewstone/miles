@@ -133,6 +133,12 @@ image (`runtime: docker`) and runs the env-server layers after create. The
 Harbor path uses the same image field. Dockerfile-only tasks are not
 supported yet: Tangle documents `POST /v1/images` as `IMAGE_BUILDS_DISABLED`.
 
+This integration targets `tangle-sandbox` 0.2.1. Python `box.exec` waits at
+most 600s, so longer or untimed commands run through `box.process.spawn`.
+Filesystem calls stay under `/home/agent`. `CreateSandboxOptions` in 0.2.1
+has no `privilege` field, so create goes through `POST /v1/sandboxes` with
+`privilege: "root"`.
+
 No Harbor, HUD, NeMo Gym, or OpenEnv rollout has been recorded for this
 provider, so the table above has no checkmarks.
 

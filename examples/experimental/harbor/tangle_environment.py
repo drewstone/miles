@@ -12,7 +12,9 @@ as disabled (``IMAGE_BUILDS_DISABLED``), and the Python image builder's
 
 Create uses ``POST /v1/sandboxes`` through the SDK's ``fetch`` so the
 documented ``privilege`` field can be sent. ``tangle_sandbox`` 0.2.1
-``CreateSandboxOptions`` has no ``privilege`` field.
+``CreateSandboxOptions`` has no ``privilege`` field. Commands longer than
+600s, or with no timeout, run through ``box.process.spawn``. Filesystem
+calls stay under ``/home/agent``; other Harbor paths are staged there.
 
 Harbor is imported at module load: Harbor's factory requires a
 ``BaseEnvironment`` subclass.
@@ -29,6 +31,7 @@ import uuid
 from pathlib import Path
 
 from harbor.environments.base import BaseEnvironment, ExecResult
+from tangle_runtime import download_bytes, ensure_dir, run_command, stage_path, upload_bytes
 
 from miles.rollout.agentic.credentials import resolve_provider_api_key
 
@@ -196,19 +199,16 @@ class TangleEnvironment(BaseEnvironment):
         effective_cwd = cwd or self.task_env_config.workdir
 
         def _run():
-            return box.exec(wrapped, cwd=effective_cwd, env=merged or None, timeout_ms=timeout_ms)
+            return run_command(box, wrapped, cwd=effective_cwd, env=merged or None, timeout_ms=timeout_ms)
 
-        result = await asyncio.to_thread(_run)
-        # SDK merges stderr into stdout and leaves stderr empty.
-        return ExecResult(stdout=result.stdout, stderr=result.stderr or None, return_code=result.exit_code)
+        exit_code, stdout, stderr = await asyncio.to_thread(_run)
+        # exec merges stderr into stdout. spawn keeps the streams apart.
+        return ExecResult(stdout=stdout, stderr=stderr or None, return_code=exit_code)
 
     async def upload_file(self, source_path: Path | str, target_path: str):
         box = self._require_sandbox()
         data = Path(source_path).read_bytes()
-        parent = str(Path(target_path).parent)
-        if parent not in (".", "/"):
-            await asyncio.to_thread(box.fs.mkdir, parent, recursive=True)
-        await asyncio.to_thread(box.fs.upload_data, target_path, data)
+        await asyncio.to_thread(upload_bytes, box, target_path, data)
 
     async def upload_dir(self, source_dir: Path | str, target_dir: str):
         box = self._require_sandbox()
@@ -217,9 +217,9 @@ class TangleEnvironment(BaseEnvironment):
             archive = Path(tmp) / "upload.tar.gz"
             with tarfile.open(archive, "w:gz") as tar:
                 tar.add(source, arcname=".")
-            remote = f"/tmp/harbor-upload-{uuid.uuid4().hex}.tar.gz"
-            await asyncio.to_thread(box.fs.mkdir, target_dir, recursive=True)
-            await asyncio.to_thread(box.fs.upload_data, remote, archive.read_bytes())
+            remote = stage_path(".tar.gz")
+            await asyncio.to_thread(ensure_dir, box, target_dir)
+            await asyncio.to_thread(upload_bytes, box, remote, archive.read_bytes())
             result = await self.exec(
                 f"tar xzf {shlex.quote(remote)} -C {shlex.quote(target_dir)} && rm -f {shlex.quote(remote)}",
                 timeout_sec=120,
@@ -232,15 +232,13 @@ class TangleEnvironment(BaseEnvironment):
         box = self._require_sandbox()
         target = Path(target_path)
         target.parent.mkdir(parents=True, exist_ok=True)
-        data = await asyncio.to_thread(box.fs.download, source_path)
-        if not isinstance(data, (bytes, bytearray)):
-            raise RuntimeError(f"Tangle download of {source_path!r} did not return bytes")
+        data = await asyncio.to_thread(download_bytes, box, source_path)
         target.write_bytes(data)
 
     async def download_dir(self, source_dir: str, target_dir: Path | str):
-        remote = f"/tmp/harbor-download-{uuid.uuid4().hex}.tar.gz"
+        remote = stage_path(".tar.gz")
         result = await self.exec(
-            f"tar czf {shlex.quote(remote)} -C {shlex.quote(source_dir)} .",
+            f"mkdir -p /home/agent/.miles-transfer && tar czf {shlex.quote(remote)} -C {shlex.quote(source_dir)} .",
             timeout_sec=120,
             user="root",
         )

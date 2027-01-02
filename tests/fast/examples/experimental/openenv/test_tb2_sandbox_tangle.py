@@ -159,6 +159,49 @@ def test_create_task_sandbox_runs_recipe_then_preview(monkeypatch, tmp_path):
     assert deleted == []
 
 
+def test_exec_checked_uses_exec_within_600s():
+    calls = []
+
+    class _Box:
+        def exec(self, command, timeout_ms=None):
+            calls.append(("exec", command, timeout_ms))
+            return SimpleNamespace(exit_code=0, stdout="ok")
+
+        @property
+        def process(self):
+            raise AssertionError("short commands stay on box.exec")
+
+    assert sandbox._exec_checked(_Box(), "echo hi", timeout_ms=120_000) == "ok"
+    assert calls == [("exec", "echo hi", 120_000)]
+
+
+def test_exec_checked_spawns_long_and_untimed_commands():
+    spawned = []
+
+    class _Proc:
+        def logs(self):
+            yield SimpleNamespace(type="stdout", data="layer-out")
+
+        def wait(self):
+            return 0
+
+    class _Process:
+        def spawn(self, command, timeout_ms=None):
+            spawned.append((command, timeout_ms))
+            return _Proc()
+
+    class _Box:
+        process = _Process()
+
+        def exec(self, *args, **kwargs):
+            raise AssertionError("long or untimed commands use process.spawn")
+
+    box = _Box()
+    assert sandbox._exec_checked(box, "apt-get update", timeout_ms=1_800_000) == "layer-out"
+    assert sandbox._exec_checked(box, "sleep 1", timeout_ms=None) == "layer-out"
+    assert spawned == [("apt-get update", 1_800_000), ("sleep 1", None)]
+
+
 def test_create_task_sandbox_deletes_on_failure(monkeypatch, tmp_path):
     task = _task_dir(tmp_path)
     deleted = []
