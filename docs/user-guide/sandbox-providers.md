@@ -16,6 +16,7 @@ one.
 | [E2B](https://e2b.dev/) | ✓ | | ✓ | ✓ |
 | [Modal](https://modal.com/) | ✓ | | | ✓ |
 | [Novita](https://docs.novita.ai/) | ✓ | | | ✓ |
+| [Tangle](https://tangle.tools) | | | | |
 
 The rest of this page is how to set each provider up. Its SDK is installed per
 recipe; the recipe README has that line.
@@ -116,3 +117,28 @@ With nothing else set, the SDK talks to the `us-phx-1` region.
 `NOVITA_DOMAIN=sandbox.novita.ai` selects the legacy `us-virginia-1` region;
 `NOVITA_API_URL` and `NOVITA_SANDBOX_URL` override the two endpoints for an
 internal deployment.
+
+## Tangle
+
+```bash
+mkdir -p ~/.config/tangle && echo sk-tan-... > ~/.config/tangle/api_key   # or export TANGLE_API_KEY
+```
+
+Create a key at [id.tangle.tools/app/keys](https://id.tangle.tools/app/keys).
+With nothing else set, the SDK talks to `https://sandbox.tangle.tools`.
+`TANGLE_BASE_URL` (or `SANDBOX_BASE_URL`) selects another host.
+
+The OpenEnv recipe starts each sandbox from the task's official container
+image (`runtime: docker`) and runs the env-server layers after create. The
+Harbor path uses the same image field. Dockerfile-only tasks are not
+supported yet: Tangle documents `POST /v1/images` as `IMAGE_BUILDS_DISABLED`.
+
+This integration targets `tangle-sandbox` 0.2.1. Python `box.exec` waits at
+most 600s, so longer or untimed commands run through `box.process.spawn`.
+Filesystem calls stay under `/home/agent`. `CreateSandboxOptions` in 0.2.1
+has no `privilege` field, so create goes through `POST /v1/sandboxes` with
+`privilege: "root"`.
+
+No Harbor, HUD, NeMo Gym, or OpenEnv rollout has been recorded for this
+provider, so the table above has no checkmarks.
+

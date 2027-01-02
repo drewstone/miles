@@ -50,6 +50,11 @@ setup(
         "novita": [
             "novita-sandbox>=2.0.7",
         ],
+        # the Tangle sandbox backend, imported only when that backend is
+        # selected; 0.2.1 is the release whose instance exposes preview_links
+        "tangle": [
+            "tangle-sandbox>=0.2.1",
+        ],
     },
     # sglang needs 3.11; nvidia-resiliency-ext 0.6 has no 3.13 wheel
     python_requires=">=3.11",
